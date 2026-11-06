@@ -146,6 +146,14 @@ func updateSpecWithUnmanagedDisks(
 			var errMessages []string
 			diskName := pkgutil.GeneratePVCName(vm.Name, uuid.NewString())
 
+			// POC: a multi-writer disk is shared by several VMs. Derive its
+			// volume (and so PVC) name from the disk UUID so every peer
+			// resolves to the same PVC instead of creating its own.
+			if di.Sharing == vimtypes.VirtualDiskSharingSharingMultiWriter {
+				diskName = "mw-" + strings.ToLower(
+					strings.NewReplacer("-", "", " ", "").Replace(di.UUID))
+			}
+
 			// Convert vSphere disk mode to VM Operator disk mode
 			diskMode, err := pkgutil.GetVolumeDiskModeFromDiskMode(di.DiskMode)
 			if err != nil {

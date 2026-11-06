@@ -650,6 +650,14 @@ func registerUnmanagedDisks(
 			continue
 		}
 
+		// POC: the PVC of a shared multi-writer disk is registered by the
+		// peer VM its dataSourceRef points to. Wait for that peer instead of
+		// creating (or deleting as stale) a CnsRegisterVolume for it here.
+		if ds := pvcObj.Spec.DataSourceRef; ds != nil && ds.Name != vm.Name {
+			hasPending = true
+			continue
+		}
+
 		if !batchShowsPVCVolumeIDCacheMiss {
 			hasPending = true
 			continue
@@ -824,8 +832,12 @@ func ensurePVCForUnmanagedDisk(
 
 	objPatch := ctrlclient.MergeFrom(obj.DeepCopy())
 
-	// Ensure the PVC's dataSourceRef to point to this VM.
-	obj.Spec.DataSourceRef = &expDSRef
+	// Ensure the PVC's dataSourceRef to point to this VM. POC: dataSourceRef
+	// is immutable once set; when a peer VM sharing a multi-writer disk
+	// created the PVC, keep its dataSourceRef and only add this VM's ownerRef.
+	if obj.Spec.DataSourceRef == nil {
+		obj.Spec.DataSourceRef = &expDSRef
+	}
 
 	// And the OwnerReference to the PVC that points back to the VM.
 	if !hasOwnerRef {
