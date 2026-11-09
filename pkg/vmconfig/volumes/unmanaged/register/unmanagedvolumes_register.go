@@ -786,10 +786,19 @@ func ensurePVCForUnmanagedDisk(
 
 		// Create the PVC.
 		if err := k8sClient.Create(ctx, obj); err != nil {
-			return nil, fmt.Errorf("failed to create pvc %s: %w", key, err)
+			if !apierrors.IsAlreadyExists(err) {
+				return nil, fmt.Errorf("failed to create pvc %s: %w", key, err)
+			}
+			// POC: a peer VM sharing the multi-writer disk created the PVC
+			// first. Re-read it and continue as an existing PVC so this VM's
+			// ownerRef is added instead of failing the reconcile.
+			obj = &corev1.PersistentVolumeClaim{}
+			if err := k8sClient.Get(ctx, key, obj); err != nil {
+				return nil, fmt.Errorf("failed to get pvc %s after create conflict: %w", key, err)
+			}
+		} else {
+			return obj, nil
 		}
-
-		return obj, nil
 	}
 
 	var (
@@ -835,7 +844,8 @@ func ensurePVCForUnmanagedDisk(
 	// Ensure the PVC's dataSourceRef to point to this VM. POC: dataSourceRef
 	// is immutable once set; when a peer VM sharing a multi-writer disk
 	// created the PVC, keep its dataSourceRef and only add this VM's ownerRef.
-	if obj.Spec.DataSourceRef == nil {
+	if ds := obj.Spec.DataSourceRef; ds == nil ||
+		(ds.Kind == expDSRef.Kind && ds.Name == expDSRef.Name) {
 		obj.Spec.DataSourceRef = &expDSRef
 	}
 
